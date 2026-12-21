@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -121,7 +120,7 @@ class B2UploaderService : Service() {
         scope.launch { conn.logFlow.collect { Log.d(TAG, it) } }
 
         // A short scan lets the stack learn the device's address type before connectGatt.
-        val found = scanForDevice(mac, 10000L)
+        val found = scanForDevice(mac, 15000L)
         Log.i(TAG, "Scan for $mac: ${if (found) "found" else "not seen, connecting anyway"}")
         conn.connect(mac)
 
@@ -140,20 +139,28 @@ class B2UploaderService : Service() {
         val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return false
         val scanner = adapter.bluetoothLeScanner ?: return false
         val result = CompletableDeferred<Boolean>()
+        val seen = HashMap<String, Pair<String?, Int>>()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, r: ScanResult) {
-                result.complete(true)
+                val addr = r.device.address
+                seen[addr] = Pair(r.scanRecord?.deviceName ?: r.device.name, r.rssi)
+                if (addr.equals(mac, ignoreCase = true)) result.complete(true)
             }
 
             override fun onScanFailed(errorCode: Int) {
+                Log.w(TAG, "BLE scan failed: $errorCode")
                 result.complete(false)
             }
         }
         return try {
-            val filter = ScanFilter.Builder().setDeviceAddress(mac).build()
+            // Unfiltered scan, matched by address in the callback: more robust than a hardware address filter.
             val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-            scanner.startScan(listOf(filter), settings, callback)
-            withTimeoutOrNull(timeoutMs) { result.await() } ?: false
+            scanner.startScan(null, settings, callback)
+            val found = withTimeoutOrNull(timeoutMs) { result.await() } ?: false
+            Log.i(TAG, "Scan saw ${seen.size} BLE devices: " +
+                seen.entries.sortedByDescending { it.value.second }.take(12)
+                    .joinToString { "${it.key}(${it.value.first ?: "?"},${it.value.second}dBm)" })
+            found
         } catch (e: Exception) {
             Log.w(TAG, "BLE scan error", e)
             false
