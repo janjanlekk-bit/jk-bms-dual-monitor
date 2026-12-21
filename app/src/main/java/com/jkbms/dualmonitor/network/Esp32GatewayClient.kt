@@ -15,6 +15,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val B2_MAC = "C8:47:80:1C:14:68"
+private const val B2_STALE_SEC = 120L
+
 enum class GatewayConnectionMode {
     OFFLINE,
     LOCAL_WIFI,
@@ -122,7 +125,7 @@ class Esp32GatewayClient(
 
                 if (statusJson != null) {
                     consecutiveFailures = 0
-                    parseAndDispatch(statusJson)
+                    parseAndDispatch(statusJson, fetchB2Cloud())
                     _isGatewayConnected.value = true
                     _connectionMode.value = if (usedCloud) GatewayConnectionMode.FIREBASE_CLOUD else GatewayConnectionMode.LOCAL_WIFI
                     fetchAndDispatchHistory(usedCloud)
@@ -160,7 +163,7 @@ class Esp32GatewayClient(
 
                     if (statusJson != null) {
                         consecutiveFailures = 0
-                        parseAndDispatch(statusJson)
+                        parseAndDispatch(statusJson, fetchB2Cloud())
                         _isGatewayConnected.value = true
                         _connectionMode.value = if (usedCloud) GatewayConnectionMode.FIREBASE_CLOUD else GatewayConnectionMode.LOCAL_WIFI
 
@@ -255,11 +258,14 @@ class Esp32GatewayClient(
                 current = 0f,
                 power = 0f
             )
-            val offlineB2 = (lastB2 ?: BmsData(id = "B2", displayName = "48V 100Ah #2")).copy(
+            // Battery 2 is independent of the Angono ESP32: use its own Firebase node if reachable
+            val cloudB2 = fetchB2Cloud()
+            val offlineB2 = cloudB2 ?: (lastB2 ?: BmsData(id = "B2", displayName = "48V 100Ah #2")).copy(
                 connectionStatus = ConnectionStatus.DISCONNECTED,
                 current = 0f,
                 power = 0f
             )
+            lastB2 = offlineB2
             val offlineBank = (lastBank ?: TotalBankData()).copy(
                 current = 0f,
                 power = 0f
@@ -274,7 +280,27 @@ class Esp32GatewayClient(
         _isGatewayConnected.value = false
     }
 
-    private fun parseAndDispatch(jsonStr: String) {
+    /**
+     * Battery 2 lives in Malapatan and is uploaded by its own headless BLE uploader to
+     * /telemetry_b2.json, so the Angono ESP32 never overwrites it. Returns null if the node is missing.
+     */
+    private fun fetchB2Cloud(): BmsData? {
+        val base = cleanFirebaseUrl(_firebaseUrl.value)
+        if (base.isBlank()) return null
+        return try {
+            val json = fetchJson("$base/telemetry_b2.json", timeoutMs = 3000) ?: return null
+            if (json == "null" || !json.startsWith("{")) return null
+            val obj = JSONObject(json)
+            val parsed = parseBms(id = "B2", defaultName = "48V 100Ah #2", mac = B2_MAC, obj = obj)
+            val ts = obj.optLong("timestamp", 0L)
+            val stale = ts > 0 && (System.currentTimeMillis() / 1000 - ts) > B2_STALE_SEC
+            if (stale) parsed.copy(connectionStatus = ConnectionStatus.DISCONNECTED, current = 0f, power = 0f) else parsed
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun parseAndDispatch(jsonStr: String, b2Override: BmsData? = null) {
         val root = JSONObject(jsonStr)
 
         // 1. Bank
@@ -320,10 +346,10 @@ class Esp32GatewayClient(
             BmsData(id = "B1", displayName = "48V 100Ah #1")
         }
 
-        // 3. Battery 2
+        // 3. Battery 2: /telemetry_b2.json wins; /telemetry/b2 (ESP32 zeros) is only a fallback
         val b2Obj = root.optJSONObject("b2")
-        val b2Data = if (b2Obj != null) {
-            parseBms(id = "B2", defaultName = "48V 100Ah #2", mac = "C8:47:80:1C:14:68", obj = b2Obj)
+        val b2Data = b2Override ?: if (b2Obj != null) {
+            parseBms(id = "B2", defaultName = "48V 100Ah #2", mac = B2_MAC, obj = b2Obj)
         } else {
             BmsData(id = "B2", displayName = "48V 100Ah #2")
         }

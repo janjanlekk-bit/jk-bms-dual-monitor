@@ -129,11 +129,17 @@ object Jk02Parser {
             else -> current.totalChargingCycleAh
         }
 
+        // Raw MOSFET / battery temperatures and cycle count (same offsets as the ESP32 firmware)
+        val cycleCount = getUint32(data, baseOffset + 32)
+
         return current.copy(
             voltage = packVoltage,
             current = currentA,
             power = powerW,
             soc = soc,
+            tempMos = if (tMos in -90.0f..120.0f) tMos else current.tempMos,
+            tempBatt = if (tBatt in -90.0f..120.0f) tBatt else current.tempBatt,
+            cycleCount = if (cycleCount in 0..1_000_000L) cycleCount.toInt() else current.cycleCount,
             remainingCapacityAh = remainingCapacity,
             nominalCapacityAh = current.nominalCapacityAh,
             totalChargingCycleAh = if (parsedOdometer > 0f) parsedOdometer else current.totalChargingCycleAh,

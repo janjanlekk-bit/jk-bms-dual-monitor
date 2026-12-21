@@ -36,6 +36,7 @@ import com.jkbms.dualmonitor.model.CellData
 import com.jkbms.dualmonitor.model.ConnectionStatus
 import com.jkbms.dualmonitor.model.DailyEnergyRecord
 import com.jkbms.dualmonitor.model.TotalBankData
+import com.jkbms.dualmonitor.upload.B2UploaderService
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.jkbms.dualmonitor.network.GatewayConnectionMode
 import kotlinx.coroutines.delay
@@ -170,15 +171,16 @@ fun DashboardScreen(
                 modifier = Modifier.padding(12.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
-                StatusBadge(label = "BATTERY 1", status = b1.connectionStatus)
+                StatusBadge(label = "BATTERY 1", status = b1.connectionStatus, onClick = { onInspectCells(b1) })
                 Box(modifier = Modifier.width(1.dp).height(16.dp).background(DividerColor))
-                StatusBadge(label = "BATTERY 2", status = b2.connectionStatus)
+                StatusBadge(label = "BATTERY 2", status = b2.connectionStatus, onClick = { onInspectCells(b2) })
             }
         }
 
-        // Auto-Heal & Cloud Recovery Card when batteries are offline
-        val bothBatteriesOffline = b1.connectionStatus != ConnectionStatus.CONNECTED && b2.connectionStatus != ConnectionStatus.CONNECTED
-        if (bothBatteriesOffline && connectionMode != GatewayConnectionMode.OFFLINE) {
+        // Auto-Heal card when the Angono ESP32's battery (B1) is offline
+        // (B2 has its own BLE uploader, so it does not depend on the ESP32 gateway)
+        val gatewayBatteryOffline = b1.connectionStatus != ConnectionStatus.CONNECTED
+        if (gatewayBatteryOffline && connectionMode != GatewayConnectionMode.OFFLINE) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF251515)),
@@ -440,7 +442,7 @@ fun DashboardScreen(
 }
 
 @Composable
-fun StatusBadge(label: String, status: ConnectionStatus) {
+fun StatusBadge(label: String, status: ConnectionStatus, onClick: (() -> Unit)? = null) {
     val (dotColor, text) = when (status) {
         ConnectionStatus.CONNECTED -> SolarGreen to "ONLINE"
         ConnectionStatus.CONNECTING, ConnectionStatus.DISCOVERING_SERVICES,
@@ -450,6 +452,10 @@ fun StatusBadge(label: String, status: ConnectionStatus) {
     }
 
     Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -511,14 +517,14 @@ fun TotalBankCard(bank: TotalBankData) {
             ) {
                 Column {
                     Text(
-                        "BATTERY BANK",
+                        "BATTERY 1 (ANGONO)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        "Total System Status",
+                        "Angono ESP32 bank",
                         fontSize = 12.sp,
                         color = TextMuted
                     )
@@ -2465,7 +2471,7 @@ fun CombinedBatteryPacksCard(
                         color = TextSecondary,
                         letterSpacing = 1.5.sp
                     )
-                    Text("Parallel 16S LFP", fontSize = 11.sp, color = TextMuted)
+                    Text("Separate sites: Angono / Malapatan", fontSize = 11.sp, color = TextMuted)
                 }
                 Box(
                     modifier = Modifier
@@ -2811,6 +2817,8 @@ fun GatewaySettingsDialog(
     var ipText by remember { mutableStateOf(currentIp) }
     var firebaseUrlText by remember { mutableStateOf(currentFirebaseUrl) }
     var firebaseAuthText by remember { mutableStateOf(currentFirebaseAuth) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var b2UploaderOn by remember { mutableStateOf(B2UploaderService.isEnabled(appContext)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2893,6 +2901,28 @@ fun GatewaySettingsDialog(
                     ) {
                         Text("🔄 REBOOT ESP32", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Battery 2 BLE Uploader", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
+                        Text(
+                            "Enable ONLY on the device next to Battery 2 (Malapatan). Uploads to /telemetry_b2.",
+                            fontSize = 10.sp,
+                            color = Color.Gray
+                        )
+                    }
+                    Switch(
+                        checked = b2UploaderOn,
+                        onCheckedChange = {
+                            b2UploaderOn = it
+                            B2UploaderService.setEnabled(appContext, it)
+                        }
+                    )
                 }
 
                 Text(

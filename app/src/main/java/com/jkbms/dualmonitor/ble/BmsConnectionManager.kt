@@ -40,30 +40,17 @@ class BmsConnectionManager(context: Context) {
     val uptimeSec = gatewayClient.uptimeSec
     val watchdogOfflineSec = gatewayClient.watchdogOfflineSec
 
-    val totalBankState: StateFlow<TotalBankData> = combine(bms1.bmsState, bms2.bmsState) { b1, b2 ->
-        val activeBmsList = listOf(b1, b2).filter { it.voltage > 1.0f }
-
-        val totalCurrent = activeBmsList.sumOf { it.current.toDouble() }.toFloat()
-        val totalPower = activeBmsList.sumOf { it.power.toDouble() }.toFloat()
-        val avgVoltage = if (activeBmsList.isNotEmpty()) activeBmsList.map { it.voltage }.average().toFloat() else 0f
-
-        val totalCap = activeBmsList.sumOf { it.remainingCapacityAh.toDouble() }.toFloat()
-        val totalNominal = activeBmsList.sumOf { it.nominalCapacityAh.toDouble() }.toFloat()
-        val weightedSoc = if (totalCap > 0f) {
-            (activeBmsList.sumOf { (it.remainingCapacityAh * it.soc).toDouble() } / totalCap).toInt()
-        } else if (activeBmsList.isNotEmpty()) {
-            activeBmsList.map { it.soc }.average().toInt()
-        } else {
-            0
-        }
-
+    // Battery 1 (Angono) and Battery 2 (Malapatan) are on different panels: never combine them.
+    // This "bank" is Battery 1 only (it matches what the Angono ESP32 logs for energy history).
+    val totalBankState: StateFlow<TotalBankData> = bms1.bmsState.map { b1 ->
+        val active = b1.voltage > 1.0f
         TotalBankData(
-            voltage = avgVoltage,
-            current = totalCurrent,
-            power = totalPower,
-            capacityWeightedSoc = weightedSoc.coerceIn(0, 100),
-            remainingCapacityAh = totalCap,
-            nominalCapacityAh = totalNominal
+            voltage = if (active) b1.voltage else 0f,
+            current = if (active) b1.current else 0f,
+            power = if (active) b1.power else 0f,
+            capacityWeightedSoc = if (active) b1.soc.coerceIn(0, 100) else 0,
+            remainingCapacityAh = if (active) b1.remainingCapacityAh else 0f,
+            nominalCapacityAh = if (active) b1.nominalCapacityAh else 0f
         )
     }.stateIn(scope, SharingStarted.Eagerly, TotalBankData())
 

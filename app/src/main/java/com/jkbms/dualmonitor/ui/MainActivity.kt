@@ -14,14 +14,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jkbms.dualmonitor.ble.BmsConnectionManager
 import com.jkbms.dualmonitor.model.BmsData
+import com.jkbms.dualmonitor.upload.B2UploaderService
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var manager: BmsConnectionManager
 
+    // Headless setup over ADB: am start -n com.jkbms.dualmonitor/.ui.MainActivity --ez b2_uploader true
+    private fun handleUploaderIntent(intent: android.content.Intent?) {
+        if (intent != null && intent.hasExtra("b2_uploader")) {
+            B2UploaderService.setEnabled(applicationContext, intent.getBooleanExtra("b2_uploader", false))
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleUploaderIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         manager = BmsConnectionManager(applicationContext)
+        handleUploaderIntent(intent)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(

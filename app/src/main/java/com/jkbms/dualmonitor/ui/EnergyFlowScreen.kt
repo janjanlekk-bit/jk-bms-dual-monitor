@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jkbms.dualmonitor.ble.BmsConnectionManager
 import com.jkbms.dualmonitor.model.BmsData
+import com.jkbms.dualmonitor.model.ConnectionStatus
 import com.jkbms.dualmonitor.model.DailyEnergyRecord
 import com.jkbms.dualmonitor.model.TotalBankData
 import java.util.Locale
@@ -1094,7 +1095,7 @@ fun ParallelPacksCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "PARALLEL PACK CONTRIBUTIONS",
+                text = "BATTERY PACKS (SEPARATE SITES)",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = TextSecondary,
@@ -1105,18 +1106,6 @@ fun ParallelPacksCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val totalAbsCurrent = abs(b1.current) + abs(b2.current)
-                val b1Share = if (totalAbsCurrent > 0.1f) {
-                    ((abs(b1.current) / totalAbsCurrent) * 100f).roundToInt()
-                } else {
-                    50
-                }
-                val b2Share = if (totalAbsCurrent > 0.1f) {
-                    ((abs(b2.current) / totalAbsCurrent) * 100f).roundToInt()
-                } else {
-                    50
-                }
-
                 val b1Name = if (b1.displayName.isNotBlank()) b1.displayName.replace(" (24S)", "").replace(" (20S)", "") else "48V 100Ah #1"
                 val b2Name = if (b2.displayName.isNotBlank()) b2.displayName.replace(" (24S)", "").replace(" (20S)", "") else "48V 100Ah #2"
 
@@ -1124,14 +1113,14 @@ fun ParallelPacksCard(
                     modifier = Modifier.weight(1f),
                     title = b1Name,
                     bms = b1,
-                    sharePercent = b1Share,
+                    siteLabel = "Angono",
                     onInspect = onInspectB1
                 )
                 PackMiniSummary(
                     modifier = Modifier.weight(1f),
                     title = b2Name,
                     bms = b2,
-                    sharePercent = b2Share,
+                    siteLabel = "Malapatan",
                     onInspect = onInspectB2
                 )
             }
@@ -1144,7 +1133,7 @@ fun PackMiniSummary(
     modifier: Modifier = Modifier,
     title: String,
     bms: BmsData,
-    sharePercent: Int,
+    siteLabel: String,
     onInspect: () -> Unit
 ) {
     val soc = bms.soc.coerceIn(0, 100)
@@ -1182,7 +1171,7 @@ fun PackMiniSummary(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = "$sharePercent% share",
+                        text = if (bms.connectionStatus == ConnectionStatus.CONNECTED) "$siteLabel • ONLINE" else "$siteLabel • OFFLINE",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = AccentBlueL,
